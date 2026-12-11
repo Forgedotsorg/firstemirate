@@ -5462,25 +5462,35 @@
             }
         }
 
+        /* The tail corner follows the PAGE's direction (physical corners), not the bubble's own dir:
+           an English answer on the Arabic page keeps its tail on the right, like every other bot bubble. */
         .at-msg.bot {
             align-self: flex-start;
             border-radius: 18px;
-            border-start-start-radius: 6px;
+            border-top-left-radius: 6px;
             background: var(--color-paper);
             border: 1px solid var(--color-line);
             color: var(--color-graphite);
             box-shadow: var(--shadow-xs);
         }
 
+        [dir="rtl"] .at-msg.bot {
+            border-top-left-radius: 18px;
+            border-top-right-radius: 6px;
+        }
+
         .at-msg.bot b {
             color: var(--color-ink);
         }
 
+        /* links read left to right and stay whole when they wrap inside Arabic text */
         .at-msg.bot a {
             color: inherit;
             text-decoration: underline;
             text-underline-offset: 2px;
-            word-break: break-all;
+            overflow-wrap: anywhere; /* a long link breaks only where it must, not mid-word at every line end */
+            direction: ltr;
+            unicode-bidi: isolate;
         }
 
         .at-msg.user {
@@ -8473,7 +8483,16 @@
           // Give up after this long without hearing anything from forgeweb (it sends a keep-alive every 15s
           // while the visitor waits in its queue, so a long answer that is still arriving is never cut off)
           var AT_IDLE_MS = 120000;
-          var AT_SESSION = "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+          // One session per browser tab (sessionStorage), kept across reloads, instead of a new one per page load
+          var AT_SESSION = (function () {
+            var id = null;
+            try { id = sessionStorage.getItem('feChatSession'); } catch (e) { }
+            if (!id) {
+              id = "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+              try { sessionStorage.setItem('feChatSession', id); } catch (e) { }
+            }
+            return id;
+          })();
 
           /* ===================== CHATBOT KB ===================== */
           function atFmt(s) {
@@ -8677,7 +8696,8 @@
           var greeted = false, opened = false;
 
           /* Chat history: the last 8 messages live only in the visitor's browser (localStorage, expires
-             after 24h). They are shown again on reload only; they are never sent to forgeweb (it gets just the new question).
+             after 24h). They are shown again on reload, and the last 6 before each new question are sent to
+             forgeweb with it as `history`, so it understands follow-ups (see histForAgent).
              Each page language keeps its own chat (feChatHistory-en / feChatHistory-ar), so the English
              page never shows the Arabic conversation and vice versa. */
           var HIST_LANG = document.documentElement.lang === 'ar' ? 'ar' : 'en';
@@ -8697,19 +8717,30 @@
             try { localStorage.setItem(HIST_KEY, JSON.stringify({ lang: HIST_LANG, saved: Date.now(), items: items })); } catch (e) { }
           }
           function histClear() { try { localStorage.removeItem(HIST_KEY); } catch (e) { } }
-          // KB answers are HTML (<b>, \n); history keeps plain text with **bold**, like the agent's replies
-          function plain(html) { var d = document.createElement('div'); d.innerHTML = String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<b>(.*?)<\/b>/gi, '**$1**'); return d.textContent; }
+          // `history` for forgeweb: the last 6 saved messages before the new question, oldest first, as plain
+          // text ({role: "user" | "assistant", text}). Read from the saved chat, so it survives a reload; an
+          // expired or cleared chat gives []. Notices and the typing label are never saved, so never sent.
+          function histForAgent() {
+            return histGet().slice(-6).map(function (h) { return { role: h.role === 'user' ? 'user' : 'assistant', text: String(h.text) }; });
+          }
+          // KB answers are HTML (<b>, \n); history keeps plain text with **bold**, like the agent's replies.
+          // Parsed in an inert document: innerHTML, even on an element that isn't on the page, runs <img onerror>.
+          function plain(html) { return new DOMParser().parseFromString(String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<b>(.*?)<\/b>/gi, '**$1**'), 'text/html').body.textContent; }
 
           // time in the page's language (Arabic page: "11:12 م", with Western digits as used across the site)
           var TIME_LOCALE = document.documentElement.lang === 'ar' ? 'ar-AE-u-nu-latn' : [];
           function now(ts) { try { return new Date(ts || Date.now()).toLocaleTimeString(TIME_LOCALE, { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
-          function stamp(d, ts) { var t = document.createElement('span'); t.className = 'at-time'; t.textContent = now(ts); d.appendChild(t); }
+          // <bdi> in the page's direction: the time keeps its place whatever the answer's direction
+          var PAGE_DIR = document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr';
+          function stamp(d, ts) { var t = document.createElement('bdi'); t.className = 'at-time'; t.dir = PAGE_DIR; t.textContent = now(ts); d.appendChild(t); }
+          // A bot bubble reads in its own text's direction (an Arabic answer on the English page, or the reverse)
+          function botDir(el, text) { el.dir = /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr'; }
           function scrollDown() { body.scrollTop = body.scrollHeight; }
           // <bdi>: the visitor's text keeps its own direction (an English question on the Arabic page reads
           // "Do you install CCTV?", not "?Do you install CCTV"); the bubble itself stays where it is.
           function addUser(t, ts) { var d = document.createElement('div'); d.className = 'at-msg user'; var b = document.createElement('bdi'); b.textContent = t; d.appendChild(b); stamp(d, ts); body.appendChild(d); scrollDown(); }
           function addBot(html, instant, ts) {
-            var d = document.createElement('div'); d.className = 'at-msg bot'; body.appendChild(d);
+            var d = document.createElement('div'); d.className = 'at-msg bot'; botDir(d, html); body.appendChild(d);
             if (reduced || instant) { d.innerHTML = html; stamp(d, ts); scrollDown(); return Promise.resolve(); }
             return new Promise(function (res) {
               var i = 0;
@@ -8744,7 +8775,7 @@
               if (list.length) return { chips: list, act: false };
             }
             var hit = localHit(q), alt;
-            if (hit === FALLBACK || hit === KB[0]) { alt = localHit(plain(reply)); if (alt !== FALLBACK && alt !== KB[0]) hit = alt; }
+            if (hit === FALLBACK || hit === KB[0]) { alt = localHit(String(reply || '')); if (alt !== FALLBACK && alt !== KB[0]) hit = alt; }
             if (hit === FALLBACK) return { chips: [C.services, C.quote, C.human], act: false };
             var asked = String(q).trim().toLowerCase();
             return { chips: (hit.chips || []).filter(function (c) { return c.toLowerCase() !== asked; }), act: !!hit.act };
@@ -8755,7 +8786,7 @@
              visitor" while queued), then the answer appears in a bot bubble as it is written. The final text
              replaces the streamed one (forgeweb may tidy it at the end), then the usual follow-up chips.
              Any problem (unreachable, busy, limits, timeout) → the built-in answer, so the chat never breaks. */
-          function respond(q) {
+          function respond(q, history) {
             if (q === 'human') { var th = typing(); setTimeout(function () { th.remove(); showHit(HUMAN); }, reduced ? 60 : 400); return; }
             if (!AT_AGENT_URL || !AT_SITE_KEY) { respondLocal(q); return; }
 
@@ -8779,7 +8810,7 @@
               histPush('assistant', reply);
               var pick = pickFollowUp(q, reply, null);
               function after() { if (pick.act) addActions(); addChips(pick.chips); setBusy(false); }
-              if (bubble) { bubble.innerHTML = atFmtReply(reply); stamp(bubble); scrollDown(); after(); }
+              if (bubble) { botDir(bubble, reply); bubble.innerHTML = atFmtReply(reply); stamp(bubble); scrollDown(); after(); }
               else addBot(atFmtReply(reply), true).then(after);
             }
             function fallback(status, message) {
@@ -8799,14 +8830,14 @@
                   bubble = document.createElement('div'); bubble.className = 'at-msg bot'; bubble.setAttribute('aria-busy', 'true');
                   body.appendChild(bubble);
                 }
-                bubble.innerHTML = atFmtReply(streamed); scrollDown();
+                botDir(bubble, streamed); bubble.innerHTML = atFmtReply(streamed); scrollDown();
               }
               else if (ev === 'done') { if (data.answer || streamed) finish(data.answer || streamed); else fallback(); }
               else if (ev === 'error') fallback(data.status, data.message);
             }
 
             arm();
-            fetch(AT_AGENT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ siteKey: AT_SITE_KEY, sessionId: AT_SESSION, message: q }), signal: ctrl.signal })
+            fetch(AT_AGENT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ siteKey: AT_SITE_KEY, sessionId: AT_SESSION, message: q, history: history || [] }), signal: ctrl.signal })
               .then(function (r) {
                 // Errors before the answer starts (limits, not allowed…) come back as JSON
                 if (!r.ok || (r.headers.get('Content-Type') || '').indexOf('text/event-stream') === -1) {
@@ -8852,10 +8883,11 @@
           function ask(q) {
             if (busy) { flashNote(L('Please wait for the current reply.')); return; }
             voiceStop(true); // sending (typed, spoken, chip or feChat.ask) ends any recording
+            var history = histForAgent(); // taken before the new question is saved, so it isn't included
             addUser(q); histPush('user', q); setBusy(true);
             if (q === C.human || /talk to a human/i.test(q)) { respond('human'); return; }
             if (localHit(q).local) { respondLocal(q); return; } // e.g. "Request a quote", prices
-            respond(q);
+            respond(q, history);
           }
 
           var GREETING = L("👋 Hi, I'm the <b>First Emirates Assistant</b>. I can help with our IT, security, networking and communication solutions, products, brands, branches and contacts.\n\nHow can I help you today?");
@@ -8865,7 +8897,7 @@
             var items = histGet();
             if (items.length) { // returning visitor: show the saved conversation instead of the greeting
               var d = document.createElement('div'); d.className = 'at-day'; d.textContent = L('Earlier'); body.appendChild(d);
-              items.forEach(function (h) { if (h.role === 'user') addUser(h.text, h.at); else addBot(atFmt(h.text), true, h.at); });
+              items.forEach(function (h) { if (h.role === 'user') addUser(h.text, h.at); else addBot(atFmtReply(h.text), true, h.at); });
               addBot(L("Welcome back! Ask me anything else."), true);
               if (!instant) addChips([C.services, C.quote, C.human]);
               return;
