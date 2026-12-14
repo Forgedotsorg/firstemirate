@@ -2,6 +2,7 @@
 !docs/
 !images/
 !index.html
+!404.html
 !ar/
 !vercel.json
 !robots.txt
@@ -10,6 +11,7 @@
 !i18n/
 !.vercelignore
 !.gitignore
+!.htaccess
 
 # macOS folder metadata
 .DS_Store
