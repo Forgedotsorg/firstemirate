@@ -55,6 +55,16 @@
             unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
         }
 
+        /* 600 for the semi-bold quick links (the same file as i18n/ar-fonts.html), so Arabic isn't faux-bold */
+        @font-face {
+            font-family: 'IBM Plex Sans Arabic';
+            font-style: normal;
+            font-weight: 600;
+            font-display: swap;
+            src: url(https://fonts.gstatic.com/s/ibmplexsansarabic/v15/Qw3NZRtWPQCuHme67tEYUIx3Kh0PHR9N6YPi-OCRXMRrKATtYV0.woff2) format('woff2');
+            unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+        }
+
         /* ─── Tokens (copied from index.html) ─── */
         :root {
             --color-brand: #b40303;
@@ -73,6 +83,7 @@
             --fs-sm: .875rem;
             --fs-base: 1rem;
             --fs-md: 1.0625rem;
+            --fs-3xl: clamp(2.25rem, 1.5rem + 3vw, 4rem); /* .section-title, as the CTA's title */
 
             --space-2: .5rem;
             --space-4: 1rem;
@@ -388,7 +399,7 @@
         }
 
         h1 {
-            font-size: clamp(2.6rem, 1.5rem + 4.2vw, 5.25rem);
+            font-size: var(--fs-3xl);
         }
 
         h1 em {
@@ -422,11 +433,8 @@
             font-size: var(--fs-sm);
         }
 
-        .quick span {
-            color: var(--color-muted);
-        }
-
         .quick a {
+            font-weight: 600; /* as the site's small links (.link-arrow, e.g. the CTA's "or call") */
             color: var(--color-ink);
             --line: var(--color-brand);
         }
@@ -434,24 +442,6 @@
         .quick a:hover,
         .quick a:focus-visible {
             color: var(--color-brand);
-        }
-
-        /* The address the visitor asked for (filled in by the script; hidden without JS) */
-        .req {
-            max-width: 100%;
-            margin-top: var(--space-4);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            font-size: var(--fs-xs);
-            color: var(--color-muted);
-        }
-
-        .req code {
-            font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-            font-size: .78rem;
-            letter-spacing: 0;
-            color: var(--color-text);
         }
 
         /* ─── Footer strip: how to reach a person ─── */
@@ -596,13 +586,11 @@
             <span class="eyebrow"><b>404</b><span data-ar="الصفحة غير موجودة">Page not found</span></span>
             <h1><span data-ar="لم نعثر على">We couldn't find</span> <em data-ar="هذه الصفحة.">this page.</em></h1>
             <p class="lead" data-ar="ربما يكون الرابط قديمًا أو فيه خطأ في الكتابة. أما بقية الموقع فما زالت هنا: حلولنا ومنتجاتنا وفروعنا وفريقنا.">The link may be old or mistyped. Everything else is still here: our solutions, products, branches and team.</p>
-            <p class="req" id="req" hidden><span data-ar="العنوان المطلوب:">Requested address:</span> <code dir="ltr" id="reqPath"></code></p>
             <div class="actions">
                 <a class="btn btn-dark btn-lg" href="/" data-ar-href="/ar/"><span class="hover-roll-text" data-text="Back to home" data-ar-text="العودة إلى الرئيسية"><span data-ar="العودة إلى الرئيسية">Back to home</span></span></a>
                 <a class="btn btn-secondary btn-lg" href="/#contact" data-ar-href="/ar/#contact"><span class="hover-roll-text" data-text="Contact us" data-ar-text="تواصل معنا"><span data-ar="تواصل معنا">Contact us</span></span></a>
             </div>
             <nav class="quick" aria-label="Popular sections" data-ar-label="أقسام مفيدة">
-                <span data-ar="أو انتقل إلى:">Or go to:</span>
                 <a href="/#services" data-ar-href="/ar/#services" data-ar="الحلول">Solutions</a>
                 <a href="/#solutions" data-ar-href="/ar/#solutions" data-ar="المنتجات">Products</a>
                 <a href="/#locations" data-ar-href="/ar/#locations" data-ar="المواقع">Locations</a>
@@ -624,13 +612,6 @@
 
     <script>
         (function () {
-            // The address the visitor asked for
-            var path = location.pathname + location.search;
-            try { path = decodeURI(path); } catch (e) { } // a malformed %-code stays as typed
-            if (path && path !== '/' && !/404\.html$/.test(location.pathname)) {
-                document.getElementById('reqPath').textContent = path;
-                document.getElementById('req').hidden = false;
-            }
             // Arabic text for addresses under /ar/ (lang/dir were already set in <head>)
             if (document.documentElement.lang !== 'ar') return;
             document.title = 'الصفحة غير موجودة | First Emirates Computers';
